@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QuickShare - Free Public Transfer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .drop-zone {
+            transition: all 0.3s ease;
+            background-image: url("data:image/svg+xml,%3csvg width='100%25' height='100%25' xmlns='http://www.w3.org/2000/svg'%3e%3crect width='100%25' height='100%25' fill='none' rx='20' ry='20' stroke='%233B82F6FF' stroke-width='2' stroke-dasharray='10%2c 10' stroke-dashoffset='0' stroke-linecap='square'/%3e%3c/svg%3e");
+        }
+        .drop-zone.dragover {
+            background-color: #eff6ff;
+            transform: scale(1.01);
+        }
+        .loading-bar {
+            transition: width 0.2s ease;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 font-sans min-h-screen">
+
+    <!-- Navbar -->
+    <nav class="bg-white shadow-sm border-b border-gray-200 sticky top-0 z-50">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16">
+                <div class="flex items-center">
+                    <i class="fa-solid fa-share-nodes text-blue-600 text-2xl mr-3"></i>
+                    <span class="font-bold text-xl tracking-tight text-gray-900">QuickShare <span class="text-xs font-normal text-gray-500 ml-2">Powered by Filebin</span></span>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <button onclick="clearHistory()" class="text-gray-500 hover:text-red-600 text-sm font-medium transition-colors">
+                        <i class="fa-solid fa-trash-can mr-2"></i>Clear History
+                    </button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="max-w-3xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
+        
+        <!-- Upload Section -->
+        <div class="bg-white rounded-2xl shadow-sm p-6 mb-8 border border-gray-100">
+            <h2 class="text-lg font-semibold text-gray-900 mb-4">Upload Files</h2>
+            
+            <div id="dropZone" class="drop-zone rounded-2xl p-10 text-center cursor-pointer hover:bg-gray-50 relative">
+                <input type="file" id="fileInput" class="hidden" multiple>
+                <input type="file" id="folderInput" class="hidden" webkitdirectory directory>
+                
+                <div class="space-y-4">
+                    <div class="mx-auto h-16 w-16 text-blue-500 bg-blue-50 rounded-full flex items-center justify-center">
+                        <i class="fa-solid fa-cloud-arrow-up text-3xl"></i>
+                    </div>
+                    <div class="text-gray-600">
+                        <span class="font-medium text-blue-600 hover:underline">Click to upload</span> 
+                        <span class="text-gray-400">or drag and drop</span>
+                    </div>
+                    <p class="text-xs text-gray-400">Files, Photos, or Folders. (Auto-Zipped)</p>
+                    <p class="text-[10px] text-green-600 font-medium bg-green-50 inline-block px-2 py-1 rounded">
+                        <i class="fa-solid fa-check-circle mr-1"></i> Unlimited Downloads (Files deleted after 6 days)
+                    </p>
+                </div>
+
+                <div class="mt-6 flex justify-center space-x-3">
+                    <button onclick="document.getElementById('fileInput').click()" class="px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 shadow-sm transition">
+                        Select Files
+                    </button>
+                    <button onclick="document.getElementById('folderInput').click()" class="px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 shadow-sm transition">
+                        Select Folder
+                    </button>
+                </div>
+            </div>
+
+            <!-- Progress Bar -->
+            <div id="uploadProgressContainer" class="hidden mt-6">
+                <div class="flex justify-between text-sm font-medium text-gray-900 mb-1">
+                    <span id="progressText">Compressing...</span>
+                    <span id="progressPercent">0%</span>
+                </div>
+                <div class="w-full bg-gray-200 rounded-full h-2.5 overflow-hidden">
+                    <div id="progressBar" class="bg-blue-600 h-2.5 rounded-full loading-bar" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- File List Section -->
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+            <div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50">
+                <h3 class="font-semibold text-gray-900">Your Session Uploads</h3>
+                <span class="text-xs text-gray-400">Links expire in 6 days</span>
+            </div>
+            
+            <ul id="fileList" class="divide-y divide-gray-100 max-h-[600px] overflow-y-auto">
+                <li id="emptyState" class="p-8 text-center text-gray-400">
+                    <i class="fa-solid fa-box-open text-3xl mb-2 opacity-50"></i>
+                    <p class="text-sm">No uploads in this session yet.</p>
+                </li>
+            </ul>
+        </div>
+    </main>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-5 right-5 transform translate-y-20 opacity-0 transition-all duration-300 bg-gray-900 text-white px-6 py-3 rounded-lg shadow-lg flex items-center z-50">
+        <span id="toastMsg">Notification</span>
+    </div>
+
+    <!-- Logic -->
+    <script>
+        // --- DOM Elements ---
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const folderInput = document.getElementById('folderInput');
+        const fileList = document.getElementById('fileList');
+        const emptyState = document.getElementById('emptyState');
+        const progressBar = document.getElementById('progressBar');
+        const progressPercent = document.getElementById('progressPercent');
+        const progressText = document.getElementById('progressText');
+        const progressContainer = document.getElementById('uploadProgressContainer');
+
+        let uploads = JSON.parse(sessionStorage.getItem('quickshare_uploads') || '[]');
+
+        // --- Upload Logic ---
+        
+        // Drag & Drop handlers
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+        dropZone.addEventListener('dragleave', (e) => { e.preventDefault(); dropZone.classList.remove('dragover'); });
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            handleFiles(e.dataTransfer.items);
+        });
+
+        fileInput.addEventListener('change', (e) => handleFiles(e.target.files));
+        folderInput.addEventListener('change', (e) => handleFiles(e.target.files));
+
+        async function handleFiles(items) {
+            if (!items || items.length === 0) return;
+
+            let filesToProcess = [];
+            let isFolderOrMultiple = false;
+
+            if (items instanceof DataTransferItemList) {
+                 for (let i = 0; i < items.length; i++) {
+                     if (items[i].kind === 'file') filesToProcess.push(items[i].getAsFile());
+                 }
+                 if (filesToProcess.length > 1) isFolderOrMultiple = true;
+            } else {
+                filesToProcess = Array.from(items);
+                if (filesToProcess.length > 1) isFolderOrMultiple = true;
+                if (folderInput.files.length > 0 && items === folderInput.files) isFolderOrMultiple = true;
+            }
+
+            if (isFolderOrMultiple) {
+                await zipAndUpload(filesToProcess);
+            } else {
+                uploadFile(filesToProcess[0], filesToProcess[0].name);
+            }
+
+            fileInput.value = '';
+            folderInput.value = '';
+        }
+
+        async function zipAndUpload(files) {
+            startProgress("Compressing files...");
+            const zip = new JSZip();
+            const baseName = "Archive_" + new Date().toISOString().slice(0,19).replace(/[:T]/g,"-");
+
+            files.forEach(file => {
+                const path = file.webkitRelativePath || file.name;
+                zip.file(path, file);
+            });
+
+            try {
+                const blob = await zip.generateAsync({
+                    type: "blob",
+                    compression: "DEFLATE",
+                    compressionOptions: { level: 6 }
+                }, (metadata) => {
+                    updateProgress(metadata.percent, "Compressing...");
+                });
+
+                uploadFile(blob, `${baseName}.zip`);
+            } catch (err) {
+                showToast("Error zipping: " + err.message);
+                endProgress();
+            }
+        }
+
+        async function uploadFile(file, filename) {
+            startProgress("Uploading to Filebin...");
+            
+            // Generate a random bin ID for this upload to keep it isolated
+            const binId = 'quickshare-' + Math.random().toString(36).substring(2, 12);
+            // Clean filename
+            const cleanFilename = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
+            
+            const url = `https://filebin.net/${binId}/${cleanFilename}`;
+
+            try {
+                const xhr = new XMLHttpRequest();
+                
+                xhr.upload.onprogress = (event) => {
+                    if (event.lengthComputable) {
+                        const percentComplete = (event.loaded / event.total) * 100;
+                        updateProgress(percentComplete, "Uploading...");
+                    }
+                };
+
+                xhr.onload = () => {
+                    if (xhr.status >= 200 && xhr.status < 300) {
+                        // Filebin returns JSON but we know the structure
+                        const downloadUrl = `https://filebin.net/${binId}/${cleanFilename}`;
+                        showToast('Upload complete!');
+                        addFileToHistory(filename, downloadUrl);
+                        endProgress();
+                    } else {
+                        showToast('Upload failed: ' + xhr.statusText);
+                        endProgress();
+                    }
+                };
+
+                xhr.onerror = () => {
+                    showToast('Network Error');
+                    endProgress();
+                };
+
+                xhr.open('POST', url);
+                xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+                xhr.send(file);
+
+            } catch (error) {
+                showToast('Error: ' + error.message);
+                endProgress();
+            }
+        }
+
+        // --- Progress UI Helpers ---
+        function startProgress(text) {
+            progressContainer.classList.remove('hidden');
+            progressText.innerText = text;
+            progressBar.style.width = '0%';
+            progressPercent.innerText = '0%';
+        }
+
+        function updateProgress(percent, text) {
+            progressBar.style.width = percent + '%';
+            progressPercent.innerText = Math.round(percent) + '%';
+            progressText.innerText = text;
+        }
+
+        function endProgress() {
+            setTimeout(() => {
+                progressContainer.classList.add('hidden');
+                progressBar.style.width = '0%';
+            }, 1000);
+        }
+
+        // --- File List Management ---
+        function addFileToHistory(name, url) {
+            const fileData = {
+                name: name,
+                url: url,
+                date: new Date().toLocaleTimeString()
+            };
+            uploads.unshift(fileData);
+            sessionStorage.setItem('quickshare_uploads', JSON.stringify(uploads));
+            renderFiles();
+        }
+
+        function renderFiles() {
+            if (uploads.length === 0) {
+                emptyState.classList.remove('hidden');
+                return;
+            }
+            emptyState.classList.add('hidden');
+            
+            // Clean list (keep empty state hidden)
+            Array.from(fileList.children).forEach(child => {
+                if (child.id !== 'emptyState') child.remove();
+            });
+
+            uploads.forEach((file, index) => {
+                // Icon Logic
+                let iconClass = "fa-file";
+                const name = file.name.toLowerCase();
+                if (name.endsWith('.zip')) iconClass = "fa-file-zipper text-yellow-500";
+                else if (name.endsWith('.jpg') || name.endsWith('.png')) iconClass = "fa-file-image text-purple-500";
+                else if (name.endsWith('.pdf')) iconClass = "fa-file-pdf text-red-500";
+                else iconClass = "fa-file-lines text-blue-500";
+
+                const li = document.createElement('li');
+                li.className = "p-4 hover:bg-gray-50 flex items-center justify-between group transition duration-150 animate-fade-in";
+                li.innerHTML = `
+                    <div class="flex items-center min-w-0 flex-1 mr-4">
+                        <div class="h-10 w-10 flex-shrink-0 bg-gray-100 rounded-lg flex items-center justify-center mr-3">
+                            <i class="fa-regular ${iconClass} text-lg"></i>
+                        </div>
+                        <div class="min-w-0 truncate">
+                            <div class="font-medium text-gray-900 truncate">${file.name}</div>
+                            <div class="text-xs text-gray-400">Uploaded at ${file.date}</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <button onclick="copyLink('${file.url}')" class="px-3 py-1 text-xs font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition">
+                            Copy Link
+                        </button>
+                        <a href="${file.url}" target="_blank" class="p-2 text-gray-400 hover:text-green-600 rounded-full hover:bg-green-50 transition" title="Download">
+                            <i class="fa-solid fa-download"></i>
+                        </a>
+                    </div>
+                `;
+                fileList.appendChild(li);
+            });
+        }
+
+        window.copyLink = (url) => {
+            navigator.clipboard.writeText(url).then(() => {
+                showToast("Link copied to clipboard!");
+            });
+        };
+
+        window.clearHistory = () => {
+            if(confirm("Clear your upload history?")) {
+                uploads = [];
+                sessionStorage.removeItem('quickshare_uploads');
+                renderFiles();
+            }
+        };
+
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            const msg = document.getElementById('toastMsg');
+            msg.textContent = message;
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+
+        // Initial render
+        renderFiles();
+    </script>
+</body>
+</html>
